@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ApiError } from '@/lib/api';
+import { ts } from '@/lib/db/sql';
 import type { DbLike } from '@/lib/referrals';
 import { listings, orderItems, orders } from '@/lib/db/schema';
 import { istAtHour, istDateString, istParts, istStartOfDay, DAY_MS } from '@/lib/time';
@@ -65,7 +66,7 @@ export async function assertSlotCapacity(
   const rows = await tx
     .select({ id: orders.id, at: orders.scheduledFor })
     .from(orders)
-    .where(and(eq(orders.sellerId, sellerId), eq(orders.type, 'home_delivery'), inArray(orders.status, COUNTED), sql`${orders.scheduledFor} >= ${dayStart} and ${orders.scheduledFor} < ${dayEnd}`));
+    .where(and(eq(orders.sellerId, sellerId), eq(orders.type, 'home_delivery'), inArray(orders.status, COUNTED), sql`${orders.scheduledFor} >= ${ts(dayStart)} and ${orders.scheduledFor} < ${ts(dayEnd)}`));
   const sameSlot = rows.filter((r) => r.at && slotForHour(istParts(r.at).hour) === slot);
   if (maxOrdersPerSlot > 0 && sameSlot.length + 1 > maxOrdersPerSlot) throw new ApiError(409, `This kitchen is fully booked for ${slot} on that day`);
   if (!sameSlot.length) {
