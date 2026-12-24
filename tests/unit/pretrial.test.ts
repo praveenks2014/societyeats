@@ -64,7 +64,7 @@ describe('T3: email delivery status', () => {
     delete process.env.EMAIL_ADAPTER;
     expect((await emailDeliveryFacts({})).mode).toBe('mock');
     process.env.EMAIL_ADAPTER = 'resend';
-    expect(await emailDeliveryFacts({ EMAIL_FROM: `A <hello@${BRAND.slug}.in>` })).toEqual({ mode: 'resend', lastSend: null, fromProblem: null });
+    expect(await emailDeliveryFacts({ EMAIL_FROM: `A <hello@${BRAND.slug}.in>` })).toEqual({ mode: 'resend', lastSend: null, fromProblem: null, fromDomain: `${BRAND.slug}.in` });
     await db.insert(s.emailOutbox).values({ toEmail: 'a@x.in', subject: 's', bodyText: 'b', kind: 'k', status: 'sent' });
     await db.insert(s.emailOutbox).values({ toEmail: 'b@x.in', subject: 's', bodyText: 'b', kind: 'k', status: 'failed', error: 'You can only send testing emails to your own email address' });
     expect(await emailDeliveryFacts({ EMAIL_FROM: `A <hello@${BRAND.slug}.in>` })).toMatchObject({ lastSend: { ok: false, errorClass: 'domain_not_verified' } });

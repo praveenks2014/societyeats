@@ -27,18 +27,13 @@ export function emailMode(): 'mock' | 'resend' {
   return isMockMode() ? 'mock' : 'resend';
 }
 
-export async function sendEmail(m: EmailInput): Promise<number> {
-  const db = await getDb();
-  const mode = emailMode();
-  const [row] = await db
-    .insert(emailOutbox)
-    .values({ userId: m.userId ?? null, toEmail: m.to.toLowerCase(), subject: m.subject, bodyText: m.text, kind: m.kind, status: mode === 'mock' ? 'mock' : 'failed' })
-    .returning();
-  if (mode === 'mock') return row.id;
+export type ResendOutcome = { ok: true; id: string | null } | { ok: false; name: string; status: number | null; message: string };
 
+/** One call to Resend's API. Never throws; the key is read here and never returned. */
+export async function resendDeliver(m: { to: string; subject: string; text: string }): Promise<ResendOutcome> {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return { ok: false, name: 'missing_api_key', status: null, message: 'RESEND_API_KEY missing' };
   try {
-    const key = process.env.RESEND_API_KEY;
-    if (!key) throw new Error('RESEND_API_KEY missing');
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -49,15 +44,32 @@ export async function sendEmail(m: EmailInput): Promise<number> {
         text: m.text,
       }),
     });
-    const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!res.ok) throw new Error(body.message || `resend ${res.status}`);
+    const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
+    if (!res.ok) return { ok: false, name: /^[a-z_]{3,48}$/.test(body.name ?? '') ? body.name! : 'error', status: res.status, message: body.message || `resend ${res.status}` };
+    return { ok: true, id: body.id ?? null };
+  } catch (e) {
+    return { ok: false, name: 'network_error', status: null, message: String((e as Error).message ?? e) };
+  }
+}
+
+export async function sendEmail(m: EmailInput): Promise<number> {
+  const db = await getDb();
+  const mode = emailMode();
+  const [row] = await db
+    .insert(emailOutbox)
+    .values({ userId: m.userId ?? null, toEmail: m.to.toLowerCase(), subject: m.subject, bodyText: m.text, kind: m.kind, status: mode === 'mock' ? 'mock' : 'failed' })
+    .returning();
+  if (mode === 'mock') return row.id;
+
+  const out = await resendDeliver(m);
+  if (out.ok) {
     await db
       .update(emailOutbox)
-      .set({ status: 'sent', providerId: body.id ?? null, ...(m.sensitive ? { bodyText: '[secret link sent by email]' } : {}) })
+      .set({ status: 'sent', providerId: out.id, ...(m.sensitive ? { bodyText: '[secret link sent by email]' } : {}) })
       .where(eq(emailOutbox.id, row.id));
-  } catch (e) {
-    log.error('email.send_failed', { kind: m.kind, err: e });
-    await db.update(emailOutbox).set({ status: 'failed', error: String((e as Error).message).slice(0, 300) }).where(eq(emailOutbox.id, row.id));
+  } else {
+    log.error('email.send_failed', { kind: m.kind, err: new Error(out.message) });
+    await db.update(emailOutbox).set({ status: 'failed', error: out.message.slice(0, 300) }).where(eq(emailOutbox.id, row.id));
   }
   return row.id;
 }

@@ -25,7 +25,7 @@ export type GoLiveRow = {
 };
 
 type Env = Record<string, string | undefined>;
-type Facts = { storageReachable: boolean; cronFresh: boolean; legalAllReviewed: boolean; legalCount: number; /** how payments are taken (see payments/mode.ts) */ paymentsMode?: 'mock' | 'razorpay_test' | 'razorpay_live' | 'invalid_key'; mockMode?: boolean; keyPrefix?: string | null; email?: EmailFacts; backup?: BackupFacts; now?: Date };
+type Facts = { storageReachable: boolean; cronFresh: boolean; legalAllReviewed: boolean; legalCount: number; /** how payments are taken (see payments/mode.ts) */ paymentsMode?: 'mock' | 'razorpay_test' | 'razorpay_live' | 'invalid_key'; mockMode?: boolean; keyPrefix?: string | null; /** no scheduled run has ever been recorded */ cronNever?: boolean; email?: EmailFacts; backup?: BackupFacts; now?: Date };
 
 export type BackupFacts = { lastSuccessAt: string | null; bytes: number | null; method: string | null; lastAttemptFailed: boolean; errorShort: string | null };
 
@@ -46,7 +46,7 @@ export function buildGoLiveRows(s: PlatformSettings, env: Env, facts: Facts): Go
     row({ key: 'razorpayWebhook', kind: 'config', label: 'Razorpay webhook secret (RAZORPAY_WEBHOOK_SECRET)', status: has(env.RAZORPAY_WEBHOOK_SECRET) ? 'ok' : 'missing', blocking: true, fix: { kind: 'secret', names: ['RAZORPAY_WEBHOOK_SECRET'] }, detail: 'Events: payment.authorized, payment.captured, payment.failed, refund.processed, refund.failed (+ fund_account.validation.* for RazorpayX).' }),
     row({ key: 'upiProvider', kind: 'config', label: 'UPI ownership check is not the mock provider', status: s.upiVerifyProvider !== 'mock' ? 'ok' : 'missing', blocking: true, fix: { kind: 'setting', keys: ['upiVerifyProvider'] }, detail: `Current: ${s.upiVerifyProvider}.` }),
     row({ key: 'storage', kind: 'ops', label: 'File storage reachable (Replit Object Storage or S3)', status: facts.storageReachable ? 'ok' : 'missing', blocking: false, fix: { kind: 'info', text: 'Set STORAGE_ADAPTER=replit and create the Object Storage bucket; check /api/health.' } }),
-    row({ key: 'cron', kind: 'ops', label: 'Scheduled jobs are running (heartbeat fresh)', status: facts.cronFresh ? 'ok' : 'missing', blocking: false, fix: { kind: 'info', text: 'Schedule POST /api/cron/run every 5 minutes with the cron secret.' } }),
+    row({ key: 'cron', kind: 'ops', label: 'Scheduled jobs are running (heartbeat fresh)', status: facts.cronFresh ? 'ok' : 'missing', blocking: false, fix: { kind: 'info', text: 'Schedule POST /api/cron/run every 5 minutes with the cron secret.' }, ...(facts.cronNever && !facts.cronFresh ? { detail: 'Scheduled jobs have never run: set up cron-job.org (README, \'Scheduled jobs on Autoscale\').' } : {}) }),
     paymentsRow(facts),
     ...(facts.email ? [emailRow(facts.email)] : []),
     ...(facts.backup ? [backupRow(facts.backup, facts.now ?? new Date())] : []),
@@ -71,12 +71,14 @@ function paymentsRow(facts: Facts): GoLiveRow {
 /** E-mail delivery: red when mails only land in the outbox (residents get nothing), amber for a failing or test-domain Resend, green otherwise. */
 function emailRow(e: EmailFacts): GoLiveRow {
   const base = { key: 'emailDelivery', kind: 'ops' as const, label: 'Email delivery', blocking: false, fix: { kind: 'secret' as const, names: ['EMAIL_ADAPTER', 'RESEND_API_KEY', 'EMAIL_FROM'] } };
+  const dom = e.fromDomain ? `Sending domain: ${e.fromDomain}. ` : 'No EMAIL_FROM is set. ';
   if (e.mode === 'mock') return { ...base, status: 'missing', detail: 'Emails go to /admin/outbox only, residents will not receive them. Set EMAIL_ADAPTER=resend with RESEND_API_KEY and EMAIL_FROM (a verified domain); this works even while MOCK_MODE=true.' };
   const cls = e.lastSend?.errorClass;
-  if (cls === 'domain_not_verified') return { ...base, status: 'warn', detail: 'Resend refused the sender: verify the domain used in EMAIL_FROM in the Resend dashboard (Resend only delivers to arbitrary addresses from a verified domain).' };
-  if (e.lastSend && !e.lastSend.ok) return { ...base, status: 'warn', detail: `The last send failed (${cls ?? 'other'}). Check RESEND_API_KEY and EMAIL_FROM.` };
-  if (e.fromProblem) return { ...base, status: 'warn', detail: 'EMAIL_FROM is missing or uses resend.dev / a placeholder domain: Resend delivers only to your own address until you verify a domain and use it in EMAIL_FROM.' };
-  return { ...base, status: 'ok', detail: e.lastSend ? 'Resend is on and the last send succeeded.' : 'Resend is on. No email has been sent yet.' };
+  if (e.fromProblem === 'shared_domain') return { ...base, status: 'warn', detail: `${dom}This is a free or shared mailbox domain: Resend cannot verify a domain you do not own, so mail from it will not be delivered to residents. Use an address on your own domain (for example no-reply@mail.<your-domain>) and verify it in Resend.` };
+  if (cls === 'domain_not_verified') return { ...base, status: 'warn', detail: `${dom}Resend refused the sender: verify the domain used in EMAIL_FROM in the Resend dashboard (Resend only delivers to arbitrary addresses from a verified domain).` };
+  if (e.lastSend && !e.lastSend.ok) return { ...base, status: 'warn', detail: `${dom}The last send failed (${cls ?? 'other'}). Check RESEND_API_KEY and EMAIL_FROM.` };
+  if (e.fromProblem) return { ...base, status: 'warn', detail: `${dom}EMAIL_FROM is missing or uses resend.dev / a placeholder domain: Resend delivers only to your own address until you verify a domain and use it in EMAIL_FROM.` };
+  return { ...base, status: 'ok', detail: `${dom}${e.lastSend ? 'Resend is on and the last send succeeded.' : 'Resend is on. No email has been sent yet.'}` };
 }
 
 /** Backups: amber when there is none, the last attempt failed, or the newest is older than 26 hours. */
@@ -110,10 +112,10 @@ export async function collectGoLive(settings?: PlatformSettings, env: Env = proc
   } catch {
     storageReachable = false;
   }
-  const cron = await getCronStatus(new Date(), Number(s.cronStaleMinutes) * 60_000).catch(() => ({ stale: true }));
+  const cron = await getCronStatus(new Date(), Number(s.cronStaleMinutes) * 60_000).catch(() => ({ stale: true, lastRunAt: null as Date | null }));
   const docs = await listLegalDocuments().catch(() => []);
   const pm = paymentsModeInfo(env);
   const bk = await readBackupState().catch(() => null);
-  const rows = buildGoLiveRows(s, env, { email: await emailDeliveryFacts(env).catch(() => undefined), backup: bk ? { lastSuccessAt: bk.lastSuccessAt, bytes: bk.bytes, method: bk.method, lastAttemptFailed: !bk.ok, errorShort: bk.error } : undefined, now: new Date(), paymentsMode: pm.mode ?? 'invalid_key', keyPrefix: pm.prefix, mockMode: isMockMode(), storageReachable, cronFresh: !cron.stale, legalCount: docs.length, legalAllReviewed: docs.length > 0 && docs.every((d) => d.reviewStatus === 'reviewed') });
+  const rows = buildGoLiveRows(s, env, { email: await emailDeliveryFacts(env).catch(() => undefined), backup: bk ? { lastSuccessAt: bk.lastSuccessAt, bytes: bk.bytes, method: bk.method, lastAttemptFailed: !bk.ok, errorShort: bk.error } : undefined, now: new Date(), paymentsMode: pm.mode ?? 'invalid_key', keyPrefix: pm.prefix, mockMode: isMockMode(), storageReachable, cronFresh: !cron.stale, cronNever: !cron.lastRunAt, legalCount: docs.length, legalAllReviewed: docs.length > 0 && docs.every((d) => d.reviewStatus === 'reviewed') });
   return { rows, blockers: liveBlockers(rows), mockMode: isMockMode() };
 }

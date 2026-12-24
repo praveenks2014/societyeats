@@ -11,6 +11,14 @@ export async function recordCronRun(now: Date = new Date()): Promise<void> {
   await setPlatformSetting(KEY, now.toISOString());
 }
 
+export type CronState = 'ok' | 'stale' | 'never';
+
+/** `never`: no run was ever recorded (cron-job.org was never set up). `stale`: the last run is older than the allowed gap. */
+export function cronStateOf(status: { lastRunAt: Date | null; stale: boolean }): CronState {
+  if (!status.lastRunAt) return 'never';
+  return status.stale ? 'stale' : 'ok';
+}
+
 export async function getCronStatus(now: Date = new Date(), staleMs: number = CRON_STALE_MS): Promise<{ lastRunAt: Date | null; stale: boolean }> {
   const db = await getDb();
   const [row] = await db.select().from(platformConfig).where(eq(platformConfig.key, KEY));

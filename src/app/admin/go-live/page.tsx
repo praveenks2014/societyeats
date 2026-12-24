@@ -24,6 +24,20 @@ export default function GoLivePage() {
     load();
   }, [load]);
   const [backingUp, setBackingUp] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  async function sendTestEmail() {
+    setTesting(true);
+    setTestResult(null);
+    const res = await fetch('/api/admin/email-test', { method: 'POST' });
+    const d = await res.json().catch(() => ({}));
+    setTesting(false);
+    if (!res.ok) return setTestResult({ ok: false, text: d.error || 'Could not send the test email' });
+    if (d.ok && d.mode === 'resend') setTestResult({ ok: true, text: `Sent to your own address. Resend message id: ${d.id ?? 'not returned'}` });
+    else if (d.ok) setTestResult({ ok: true, text: d.note });
+    else setTestResult({ ok: false, text: `Not delivered: ${d.errorClass}` });
+    load();
+  }
   async function backupNow() {
     setBackingUp(true);
     const res = await fetch('/api/admin/backup', { method: 'POST' });
@@ -80,6 +94,14 @@ export default function GoLivePage() {
                 );
               })}
               <Button size="sm" onClick={() => save((r.fix as { keys: string[] }).keys)} data-testid={`golive-save-${r.key}`}>Save</Button>
+            </div>
+          )}
+          {r.key === 'emailDelivery' && (
+            <div className="mt-3">
+              <Button size="sm" loading={testing} onClick={sendTestEmail} data-testid="email-test">Send test email</Button>
+              {testResult && (
+                <p className={`mt-2 rounded-xl px-3 py-2 text-xs ${testResult.ok ? 'bg-leaf-tint text-leaf' : 'bg-chili-tint text-chili-dark'}`} role="status" data-testid="email-test-result">{testResult.text}</p>
+              )}
             </div>
           )}
           {r.key === 'backups' && <Button size="sm" className="mt-3" loading={backingUp} onClick={backupNow} data-testid="backup-now">Run backup now</Button>}
