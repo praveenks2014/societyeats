@@ -6,6 +6,9 @@ const nextConfig = {
   },
   // Native/WASM DB drivers must stay in node_modules, not be bundled.
   serverExternalPackages: ['@electric-sql/pglite', 'postgres', 'sharp', 'web-push'],
+  // Next 16.5 writes an "upgrade reminders" block into AGENTS.md on every dev/build, which would dirty the tree (and fail CI's clean-tree check).
+  // Upgrades here are decided by the weekly Dependabot PRs (patch/minor grouped, majors separate) and the audit step in CI, so the reminders stay off.
+  experimental: { agentUpgrade: false },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
