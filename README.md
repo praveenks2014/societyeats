@@ -1,5 +1,7 @@
 # Kootu 🍛
 
+[![CI](https://github.com/praveenks2014/societyeats/actions/workflows/ci.yml/badge.svg)](https://github.com/praveenks2014/societyeats/actions/workflows/ci.yml)
+
 **Home food from your neighbours.** Residents of a gated society register, kitchens list dishes after an admin review, and neighbours order for self-pickup or kitchen delivery.
 
 ## How the money works (read this first)
