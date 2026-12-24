@@ -78,6 +78,8 @@ The 5-minute cron job also takes **one database backup a day, after 03:00 IST**,
 
 ### Scheduled jobs on Autoscale (required)
 
+`/api/health` reports `checks.cron` as `ok`, `stale` (no run for more than `cronStaleMinutes`) or `never`; `never` means cron-job.org was never set up. It never turns the probe red (HTTP stays 200), so uptime monitors do not page on it; `/admin/go-live` and the admin banner show it.
+
 Replit Autoscale has no built-in cron, so `POST /api/cron/run` never runs on its own. Schedule it **every 5 minutes** with an external scheduler. These steps use cron-job.org (free):
 
 1. Sign up at [cron-job.org](https://cron-job.org) and click **Create cronjob**.
