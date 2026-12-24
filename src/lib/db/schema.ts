@@ -574,7 +574,7 @@ export const orders = pgTable('orders', {
   // ---- Pilot v2 lifecycle ----
   // The VPA + UPI-verified registered name in force at booking. NEVER sent to the buyer before `at_door`.
   sellerVpaSnapshot: varchar('seller_vpa_snapshot', { length: 80 }),
-  // Platform-fee tax invoice number: PP/2026-27/000123, sequential and gap-free per financial year.
+  // Platform-fee tax invoice number: KT/2026-27/000123 (invoices issued before the 2026 rename keep their PP/ numbers), sequential and gap-free per financial year.
   invoiceNumber: varchar('invoice_number', { length: 24 }).unique(),
   invoiceIssuedAt: timestamp('invoice_issued_at'),
   // Flag-off features: a day of a meal plan, and the Plus discount taken off this order's fee.

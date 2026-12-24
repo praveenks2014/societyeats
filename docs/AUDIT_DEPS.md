@@ -1,6 +1,6 @@
 # Dependency audit
 
-Goal: zero critical and zero high findings in `npm audit` (production and dev). Result: **0 critical, 0 high**, 18 moderate (listed below).
+Goal: zero critical and zero high findings in `npm audit` (production and dev). Result: **0 critical, 0 high**, 10 moderate (the December 2026 refresh at the end replaces the earlier lists).
 
 ## Before (2026-10-23, `npm audit`)
 
@@ -297,3 +297,29 @@ a different dependency.
 | `esbuild <=0.24.2`, `@esbuild-kit/core-utils`, `@esbuild-kit/esm-loader` | `drizzle-kit` → `@esbuild-kit/esm-loader` → `@esbuild-kit/core-utils` → `esbuild@0.18` | dev (migration CLI) | The advisory is about a dev server reachable from websites; drizzle-kit runs no dev server. The only "fix" npm offers is downgrading drizzle-kit to 0.18.1. |
 | `minimatch 7–11`, `typescript-eslint`, `@typescript-eslint/*` | `eslint-config-next@16` → `typescript-eslint` → `@typescript-eslint/typescript-estree` → `minimatch` | dev (lint) | ReDoS in glob parsing of patterns, not of untrusted input; the only "fix" is downgrading eslint-config-next to 15.5.29, which does not match Next 16. |
 | `uuid <11.1.1`, `gaxios`, `teeny-request`, `retry-request`, `@google-cloud/storage`, `@replit/object-storage` | `@replit/object-storage` → `@google-cloud/storage` → `teeny-request`/`gaxios` → `uuid@9` | production | No upstream fix. Affects `uuid` v3/v5/v6 called with a caller-supplied buffer, which these packages do not do. |
+
+
+## December 2026 refresh (`npm audit`, 24 Dec 2026)
+
+Advisories published after the last merge took a fresh `npm ci && npm audit` on `755882f` from 0 critical / 0 high to **2 critical, 1 high, 21 moderate**. After the changes below: **0 critical, 0 high, 10 moderate**.
+
+| Package | Was | Now | Severity | Where it runs | Change |
+| --- | --- | --- | --- | --- | --- |
+| `axios` (via `razorpay`) | 1.20.0 | 1.23.0 | high (GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r) | **production**, every Razorpay API call | `razorpay` ^2.9.9 and an `overrides` entry `axios: ^1.23.0` |
+| `vite` | 7.3.7 | 7.3.8 | critical (GHSA-p4f5-76q4-ffq7, dev-server RCE) | tests only (`vitest`) | exact pin bumped |
+| `cross-spawn` (via `eslint`) | 7.0.6 | 7.1.2 | critical (three Windows-only injection advisories) | lint only | `overrides` entry `cross-spawn: ^7.1.2` |
+| `razorpay` | 2.9.8 | 2.9.9 | n/a | production | patch |
+| `next`, `eslint-config-next` | 16.4.3 | 16.5.3 | n/a | production / lint | minor, bumped together |
+| `@playwright/test` | ^1.64.1 | ^1.66.1 | n/a | e2e | minor |
+| `vitest` | 5.0.5 | 5.1.2 | n/a | tests | minor |
+
+`npm audit fix` (no `--force`) also cleared `fast-xml-parser`, `minimatch`, `postcss-selector-parser`, `semver` and the `typescript-eslint` chain with lockfile-only updates. `tests/unit/razorpay-http.test.ts` runs the real SDK and axios against a local stub server and pins the request URL, Basic auth header and JSON body; it passes unchanged on axios 1.20.0 and 1.23.0.
+
+### Remaining moderate findings (10)
+
+| Package | Why it stays |
+| --- | --- |
+| `@esbuild-kit/core-utils`, `@esbuild-kit/esm-loader`, `esbuild` (<=0.24.2), `drizzle-kit` | the `drizzle-kit` CLI (dev only, never in the running app); the only fix is a breaking drizzle-kit change |
+| `@replit/object-storage`, `@google-cloud/storage`, `retry-request`, `teeny-request`, `gaxios`, `uuid` (<11.1.1) | the Replit Object Storage client; no upstream release fixes the chain (a `uuid` buffer-bounds check that applies only to v3/v5/v6 called with a caller-supplied buffer, which this code never does) |
+
+The Replit package firewall blocks packages with critical advisories. None of the installed packages has one any more; a firewall block cannot be rehearsed outside Replit, so the first `npm ci` on Replit is the check, and a blocked package would be named in its output.

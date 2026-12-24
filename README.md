@@ -1,5 +1,7 @@
 # Kootu 🍛
 
+[![CI](https://github.com/praveenks2014/societyeats/actions/workflows/ci.yml/badge.svg)](https://github.com/praveenks2014/societyeats/actions/workflows/ci.yml)
+
 **Home food from your neighbours.** Residents of a gated society register, kitchens list dishes after an admin review, and neighbours order for self-pickup or kitchen delivery.
 
 ## How the money works (read this first)
@@ -75,6 +77,8 @@ The platform's own FSSAI central licence number is entered in `/admin/settings` 
 The 5-minute cron job also takes **one database backup a day, after 03:00 IST**, and writes it to Object Storage under `backups/` (so it survives Autoscale's temporary disks). It uses `pg_dump` when the binary exists, and otherwise an in-process export (gzipped JSON lines of every table in dependency order, with the schema version and migration hash in a manifest; encrypted columns stay as the stored ciphertext; uploaded files are not part of it). It keeps the newest `backupKeepDaily` (14) backups plus `backupKeepWeekly` (8) weekly ones. `/admin/go-live` shows "Database backups" (amber if none, failed, or older than 26 hours) with a **Run backup now** button (needs a fresh 2FA check and is audited), and a backup failure alerts both admins once per incident. **Restore** into a new, empty database with `npm run db:restore -- <backup-key>` (see the "Restore drill" in `docs/ADMIN_RUNBOOK.md`).
 
 ### Scheduled jobs on Autoscale (required)
+
+`/api/health` reports `checks.cron` as `ok`, `stale` (no run for more than `cronStaleMinutes`) or `never`; `never` means cron-job.org was never set up. It never turns the probe red (HTTP stays 200), so uptime monitors do not page on it; `/admin/go-live` and the admin banner show it.
 
 Replit Autoscale has no built-in cron, so `POST /api/cron/run` never runs on its own. Schedule it **every 5 minutes** with an external scheduler. These steps use cron-job.org (free):
 

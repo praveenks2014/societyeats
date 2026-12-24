@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
+import { ts } from '@/lib/db/sql';
 import { getPlatformSettings } from '@/lib/db/platform';
 import { chatReads, grievances, loginCodes, orderMessages, orders, upiVerifications, webhookEvents } from '@/lib/db/schema';
 import { TERMINAL_STATES } from '@/lib/orders/state';
@@ -46,7 +47,7 @@ export async function runRetention(now: Date = new Date()) {
   const evid = await db
     .select({ id: upiVerifications.id, key: upiVerifications.evidenceFileKey })
     .from(upiVerifications)
-    .where(and(isNotNull(upiVerifications.evidenceFileKey), lt(sql`coalesce(${upiVerifications.completedAt}, ${upiVerifications.createdAt})`, verCutoff), notInArray(upiVerifications.status, ['needs_manual_review', 'pending'])));
+    .where(and(isNotNull(upiVerifications.evidenceFileKey), sql`coalesce(${upiVerifications.completedAt}, ${upiVerifications.createdAt}) < ${ts(verCutoff)}`, notInArray(upiVerifications.status, ['needs_manual_review', 'pending'])));
   for (const e of evid) {
     if (e.key && storage) await storage.delete(e.key).catch(() => {});
     await db.update(upiVerifications).set({ evidenceFileKey: null }).where(eq(upiVerifications.id, e.id));

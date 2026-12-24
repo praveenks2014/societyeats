@@ -6,7 +6,8 @@ import { log } from '@/lib/log';
 import { isMockMode } from '@/lib/config';
 import { paymentsModeInfo } from '@/lib/payments/mode';
 import { emailMode } from '@/lib/email';
-import { getCronStatus } from '@/lib/cron-status';
+import { cronStateOf, getCronStatus } from '@/lib/cron-status';
+import { getPlatformSettings } from '@/lib/db/platform';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,8 +30,11 @@ export async function GET() {
     log.error('health.storage', { err: e });
   }
   let cronAgeMinutes: number | null = null;
+  checks.cron = 'unknown';
   try {
-    const c = await getCronStatus();
+    const staleMs = Number((await getPlatformSettings()).cronStaleMinutes) * 60_000;
+    const c = await getCronStatus(new Date(), staleMs);
+    checks.cron = cronStateOf(c);
     cronAgeMinutes = c.lastRunAt ? Math.round((Date.now() - c.lastRunAt.getTime()) / 60_000) : null;
   } catch {
     /* heartbeat is informational; it never fails the probe */
@@ -42,6 +46,7 @@ export async function GET() {
   } catch {
     /* alerting never fails the probe */
   }
-  const healthy = Object.values(checks).every((v) => v === 'ok');
+  // `cron` is an ops warning (ok / stale / never), not an outage: it never turns the probe red, so uptime monitors do not page on it.
+  const healthy = checks.db === 'ok' && checks.storage === 'ok';
   return NextResponse.json({ status: healthy ? 'ok' : 'degraded', checks, cronAgeMinutes, mockMode: isMockMode(), paymentsMode: paymentsModeInfo().mode ?? 'invalid_key', emailMode: emailMode(), time: new Date().toISOString() }, { status: healthy ? 200 : 503 });
 }

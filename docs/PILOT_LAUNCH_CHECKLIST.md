@@ -84,3 +84,8 @@ With `MOCK_MODE=true` mails land in `/admin/outbox` and are **not delivered** un
 4. **Razorpay**: add the new website URL (and the app name) to the Razorpay account's business details before taking live payments. Test orders already created on the shared account under the earlier name still reconcile (the webhook accepts both `notes.app` values).
 5. **Existing database**: `npm run db:bootstrap` rewrites the earlier name in text that was seeded (version-1 disclaimers and the FSSAI walkthrough) and leaves anything an admin edited. Legal documents are edited in `/admin/legal`: use "Compare with latest seed draft" to bring a document in line.
 6. **Browsers**: nothing to do. Saved carts and locations move to the new storage keys on the first visit, and the old service-worker caches are deleted on activation.
+
+## Trial diagnostics on `/admin/go-live`
+
+- **Scheduled jobs**: if the row says "never run", cron-job.org was never set up (README, "Scheduled jobs on Autoscale"). `/api/health` shows the same as `checks.cron`: `ok`, `stale` or `never`. It never turns the health probe red, so an uptime monitor will not page on it.
+- **Email delivery**: the row shows the sending domain (the part of `EMAIL_FROM` after the `@`) and is amber for `resend.dev`, placeholder domains and free mailbox domains such as gmail.com. Press **Send test email**: one message goes to your own admin address and the result appears in place (the Resend message id, or an error class such as `validation_error: domain not verified`). Five per hour per admin.
